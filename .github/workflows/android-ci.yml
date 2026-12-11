@@ -22,12 +22,25 @@ jobs:
       - name: Install Android API using the runner SDK
         shell: bash
         run: |
+          set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          test -d "$SDK_ROOT/cmdline-tools"
-          SDKMGR="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
-          test -x "$SDKMGR"
+          # Runner image 20261129.29.1: command-line tools 12.0, platform 37.0 rev 2.
+          SDKMGR=""
+          for props in "$SDK_ROOT"/cmdline-tools/*/source.properties; do
+            if [[ -f "$props" ]] && grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*12\.0[[:space:]]*$' "$props"; then
+              SDKMGR="$(dirname "$props")/bin/sdkmanager"
+              break
+            fi
+          done
+          if [[ -z "$SDKMGR" || ! -x "$SDKMGR" ]]; then
+            echo "::error::Required Android command-line tools 12.0 not installed on runner"
+            exit 1
+          fi
+          "$SDKMGR" --version
           yes | "$SDKMGR" --licenses >/dev/null || true
           "$SDKMGR" --install "platforms;android-37.0" "build-tools;37.0.0"
+          grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*2[[:space:]]*$' "$SDK_ROOT/platforms/android-37.0/source.properties"
+          grep -Eq '^Pkg\.Revision[[:space:]]*=[[:space:]]*37\.0\.0[[:space:]]*$' "$SDK_ROOT/build-tools/37.0.0/source.properties"
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - name: Restore stable beta signing key (protected Actions secrets)
         if: github.event_name != 'pull_request'
